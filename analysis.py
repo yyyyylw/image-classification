@@ -186,8 +186,8 @@ def gradcam(model, images, target_idx):
     logits[torch.arange(logits.size(0)), targets].sum().backward()
 
     w = hook.grads.mean(dim=(2, 3), keepdim=True)      # [B, C, 1, 1]
-    cams = (w * hook.acts).sum(1).clamp(min=0)         # [B, H, W]
-    for i in range(cams.size(0)):
+    cams = (w * hook.acts).sum(1)                      # [B, H, W]
+    for i in range(cams.size(0)):                      # min-max 归一化到 [0,1]
         cams[i] -= cams[i].min()
         m = cams[i].max()
         if m > 0:
@@ -196,12 +196,18 @@ def gradcam(model, images, target_idx):
 
 
 def gradcam_figure(model, run: str, device, n: int = 6):
-    """测试集前若干张图像（含正误例）的 Grad-CAM 可视化。"""
+    """Grad-CAM 可视化：3 张预测正确 + 3 张预测错误的测试样本。"""
     test_ds = torchvision.datasets.CIFAR10(
         "data", train=False, transform=T.Compose([T.ToTensor(),
                                                   T.Normalize(MEAN, STD)]))
+    loader = DataLoader(test_ds, batch_size=256, num_workers=0)
+    preds, labels = predict_all(model, loader, device)
     rng = np.random.RandomState(1)
-    idx = rng.choice(len(test_ds), size=n, replace=False)
+    correct = np.where(preds.numpy() == labels.numpy())[0]
+    wrong = np.where(preds.numpy() != labels.numpy())[0]
+    idx = np.concatenate([rng.choice(correct, size=n // 2, replace=False),
+                          rng.choice(wrong, size=n - n // 2, replace=False)])
+    rng.shuffle(idx)
 
     images = torch.stack([test_ds[i][0] for i in idx]).to(device)
     labels = [test_ds[i][1] for i in idx]
